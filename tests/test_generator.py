@@ -41,3 +41,12 @@ def test_prompt_contains_text_and_count():
 def test_quote_check_normalizes():
     assert quote_in_text("It\u2019s  fine", "it's fine here")
     assert not quote_in_text("not there at all", "something else")
+
+def test_finalize_setup_label():
+    q = finalize(_gq(), CHUNK, 1, "m", setup="baseline")
+    assert q.setup == "baseline"
+    assert q.question_id.startswith("baseline_")
+
+def test_quote_check_ignores_trailing_period():
+    assert quote_in_text("Compaction needs dynamic relocation.", "compaction needs dynamic relocation")
+    assert not quote_in_text("Compaction needs static relocation.", "compaction needs dynamic relocation")

@@ -19,14 +19,14 @@ def n_questions(words: int) -> int:
     return max(2, min(5, round(words / 125)))
 
 # shuffle the choices (seeded) and attach metadata
-def finalize(gq: GeneratedQuestion, chunk: dict, k: int, model: str) -> Question:
+def finalize(gq: GeneratedQuestion, chunk: dict, k: int, model: str, setup: str = SETUP) -> Question:
     correct_text = gq.choices["ABCD".index(gq.answer)]
     shuffled = gq.choices[:]
     random.Random(f"{chunk['chunk_id']}-{k}").shuffle(shuffled)
     return Question(
-        question_id=f"{SETUP}_{chunk['chunk_id']}_q{k}",
+        question_id=f"{setup}_{chunk['chunk_id']}_q{k}",
         chunk_id=chunk["chunk_id"],
-        setup=SETUP,
+        setup=setup,
         model=model,
         prompt_version=PROMPT_VERSION,
         temperature=TEMPERATURE,

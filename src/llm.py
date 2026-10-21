@@ -118,11 +118,13 @@ def ask_json(prompt: str, schema: type[BaseModel], model: str | None = None, tem
     for attempt in range(1, attempts + 1):
         raw = _call(current_prompt, model, temperature, max_tokens, system)
         try:
+            if not raw.strip():
+                raise ValueError("empty reply (likely ran out of tokens while reasoning)")
             obj = schema.model_validate(extract_json(raw))
         except ValueError as e: # covers bad JSON and pydantic validation errors
             last_error = e
-            print(f"[llm] attempt {attempt}/{attempts} invalid: {str(e)[:300]}",
-                  file=sys.stderr)
+            print(f"[llm] attempt {attempt}/{attempts} invalid: {str(e)[:300]}", file=sys.stderr)
+            print(f"[llm] reply began: {raw[:150]!r}", file=sys.stderr)
             current_prompt = (
                 prompt + "\n\nYour previous reply was invalid: "
                 + str(e)[:300] + "\nReply again with only valid JSON."

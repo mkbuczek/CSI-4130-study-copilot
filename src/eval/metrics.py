@@ -12,4 +12,4 @@ def _norm(s: str) -> str:
 
 # true if the quote appears verbatim in the text, ignoring case, whitespace, and different quotation mark types
 def quote_in_text(quote: str, text: str) -> bool:
-    return _norm(quote) in _norm(text)
+    return _norm(quote).rstrip(" .;:,!?") in _norm(text)

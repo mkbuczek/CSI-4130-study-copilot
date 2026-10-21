@@ -1,6 +1,6 @@
 import json
 
-PROMPT_VERSION = "v1"
+PROMPT_VERSION = "v2"
 
 SYSTEM_PROMPT = (
     "You are an expert university instructor who writes accurate, clear exam "
@@ -50,13 +50,16 @@ RULES
 2. Each question must have exactly 4 choices and exactly ONE correct answer. Give the answer as a letter (A, B, C, or D).
 3. Write the choices WITHOUT letter prefixes ("A)", "B.") and never use "all of the above" or "none of the above".
 4. Wrong choices must be plausible, such as common misconceptions or mix-ups, but clearly wrong according to the material. No two choices may both be defensible.
-5. Make all four choices similar in length and style. The correct answer must not be the longest or most detailed.
+5. Make all four choices similar in length and detail. Write the wrong choices first, then write the correct choice so it is NOT longer than the longest wrong choice.
 6. Mix recall questions (what is X?) with application questions (given a situation, what happens? predict, compare, or choose).
-7. Each question must stand on its own. Do not write "according to the text", "in the passage", or "on slide 3".
-8. "source_quote" must be ONE sentence copied word for word from the material that supports the correct answer. Do not shorten with "...", combine sentences, or rephrase.
+7. Write each question as a self-contained exam question. Never mention "the material", "the text", "the passage", "the authors", "the book", or a slide or page number.
+8. "source_quote" must be ONE complete sentence copied word for word, starting at its first word and ending at its final punctuation. Never start or stop mid-sentence.
 9. In "explanation", say why the correct answer is right in one or two sentences. Do not refer to choices by letter.
 10. Ignore headers like "[Slide 12: ...]" and "[Speaker notes]". They are not content to quote.
 11. If the material cannot support {{N}} good questions, return fewer. Never invent content.
+12. Test concepts a student must understand or apply. Avoid trivia such as dates, statistics, and what the authors believe.
+13. Use plain wording. Keep technical terms the material teaches, but rephrase rare general words (like "pedagogic") in simpler language.
+14. Include at least one application question (a scenario, calculation, or prediction) when the material allows it.
 
 Reply with only JSON in exactly this shape. Example for a different topic:
 
