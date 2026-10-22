@@ -43,6 +43,7 @@ def generate_for_chunk(chunk: dict, model: str) -> list[Question]:
     batch = ask_json(
         build_prompt(chunk["text"], n), GeneratedBatch,
         model=model, temperature=TEMPERATURE, system=SYSTEM_PROMPT,
+        max_tokens=8000,
     )
     seen, out = set(), []
     for gq in batch.questions[:n]:

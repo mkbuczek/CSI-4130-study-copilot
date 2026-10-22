@@ -51,3 +51,8 @@ def test_wrong_number_of_choices_rejected():
 def test_bad_answer_letter_rejected():
     with pytest.raises(ValidationError):
         _q(answer="E")
+
+
+def test_extract_skips_bracketed_thinking():
+    text = 'Slide [8: Paging] says things. Draft: [x]. Final: {"questions": [{"a": 1}]} Done.'
+    assert extract_json(text) == {"questions": [{"a": 1}]}

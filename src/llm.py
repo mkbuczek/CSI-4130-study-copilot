@@ -38,8 +38,10 @@ def get_model(role: str = "generator") -> str:
     return cfg.get("models", {}).get(role, FALLBACK_MODEL)
 
 def _cache_key(prompt, model, temperature, max_tokens, system) -> str:
+    reasoning = get_reasoning()
     blob = json.dumps(
-        [prompt, model, temperature, max_tokens, system], sort_keys=True
+        [prompt, model, temperature, max_tokens, system] + ([reasoning] if reasoning else []),
+        sort_keys=True,
     )
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()
 
@@ -61,11 +63,16 @@ def _call(prompt, model, temperature, max_tokens, system) -> str:
     if system:
         messages.append({"role": "system", "content": system})
     messages.append({"role": "user", "content": prompt})
+    kwargs = {}
+    reasoning = get_reasoning()
+    if reasoning:
+        kwargs["extra_body"] = {"reasoning": reasoning}
     response = _get_client().chat.completions.create(
         model=model,
         messages=messages,
         temperature=temperature,
         max_tokens=max_tokens,
+        **kwargs,
     )
     return response.choices[0].message.content or ""
 
@@ -87,17 +94,23 @@ def ask(prompt: str, model: str | None = None, temperature: float = 0.7, max_tok
         _cache_put(key, text, model, temperature)
     return text
 
-# pull a JSON object out of a model reply, ignoring think blocks, code fences, and chatter before/after
+# find the JSON answer in a reply that may start with thinking text, code fences, or chatter. prefers the last object that has a "questions" key.
 def extract_json(text: str):
     text = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL)
-    fence = re.search(r"```(?:json)?\s*(.*?)```", text, flags=re.DOTALL)
-    if fence:
-        text = fence.group(1)
-    starts = [i for i in (text.find("{"), text.find("[")) if i != -1]
-    ends = [i for i in (text.rfind("}"), text.rfind("]")) if i != -1]
-    if not starts or not ends or min(starts) > max(ends):
+    decoder = json.JSONDecoder()
+    found = []
+    for m in re.finditer(r"[\{\[]", text):
+        try:
+            obj, _ = decoder.raw_decode(text[m.start():])
+        except ValueError:
+            continue
+        found.append(obj)
+    if not found:
         raise ValueError("no JSON found in reply")
-    return json.loads(text[min(starts): max(ends) + 1])
+    with_questions = [o for o in found if isinstance(o, dict) and "questions" in o]
+    if with_questions:
+        return with_questions[-1]
+    return max(found, key=lambda o: len(json.dumps(o)))
 
 # ask for JSON and validate against a pydantic model.
 # on a bad reply it retries and tells the model what was wrong. only valid replies are cached
@@ -133,6 +146,16 @@ def ask_json(prompt: str, schema: type[BaseModel], model: str | None = None, tem
         _cache_put(key, raw, model, temperature)
         return obj
     raise RuntimeError(f"No valid JSON after {attempts} attempts. Last error: {last_error}")
+
+# optional OpenRouter reasoning control from config.yaml (reasoning_effort)
+def get_reasoning() -> dict | None:
+    try:
+        with open("config.yaml", encoding="utf-8") as f:
+            cfg = yaml.safe_load(f) or {}
+    except FileNotFoundError:
+        return None
+    effort = cfg.get("reasoning_effort")
+    return {"effort": effort} if effort else None
 
 if __name__ == "__main__":
     print(ask("What's the capital of France?"))
