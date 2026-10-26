@@ -58,8 +58,10 @@ def filter_reasons(q: dict) -> list[str]:
         reasons.append("distractor_echoes_stem")
     return reasons
 
-def summarize(path: str) -> None:
+def summarize(path: str, exclude: str | None = None) -> None:
     qs = json.loads(open(path, encoding="utf-8").read())
+    if exclude:
+        qs = [q for q in qs if not q["chunk_id"].startswith(exclude)]
     n = len(qs)
     reasons = [filter_reasons(q) for q in qs]
     src = sum("mentions_source" in r for r in reasons)
@@ -72,5 +74,10 @@ def summarize(path: str) -> None:
           f"quote found {found}")
 
 if __name__ == "__main__":
-    for p in sys.argv[1:]:
-        summarize(p)
+    import argparse
+    ap = argparse.ArgumentParser()
+    ap.add_argument("paths", nargs="+")
+    ap.add_argument("--exclude", help="drop questions whose chunk_id starts with this")
+    args = ap.parse_args()
+    for p in args.paths:
+        summarize(p, args.exclude)
