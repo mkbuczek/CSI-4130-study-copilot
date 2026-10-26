@@ -13,13 +13,11 @@ def _items(n=10):
              "text": chr(96 + i) * 5 + " " + "word " * 100, "notes": ""}
             for i in range(1, n + 1)]
 
-
 def test_chunk_ids_unique_and_located():
     chunks = chunk_paged(_items(), "demo.pptx", "test", "slide", max_words=250)
     ids = [c["chunk_id"] for c in chunks]
     assert len(ids) == len(set(ids))
     assert chunks[0]["location"].startswith("slide")
-
 
 def test_chunks_respect_max_words():
     chunks = chunk_paged(_items(), "demo.pptx", "test", "slide", max_words=250)
@@ -31,7 +29,6 @@ def test_questions_slide_skipped():
                   "text": "Questions?\n" + "contact info " * 10, "notes": ""})
     chunks = chunk_paged(items, "demo.pptx", "test", "slide")
     assert all("Questions?" not in c["text"] for c in chunks)
-
 
 def test_oversized_page_is_split():
     text = "\n".join(f"term{i}: " + "word " * 10 for i in range(60))

@@ -102,6 +102,5 @@ def main():
 
     summarize(questions, docs)
 
-
 if __name__ == "__main__":
     main()
