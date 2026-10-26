@@ -31,10 +31,16 @@ def test_questions_slide_skipped():
     assert all("Questions?" not in c["text"] for c in chunks)
 
 def test_oversized_page_is_split():
-    text = "\n".join(f"term{i}: " + "word " * 10 for i in range(60))
+    text = "\n".join(f"term{i}: " + "word " * 10 for i in range(120))
     items = [{"number": 1, "title": "", "text": text, "notes": ""}]
     chunks = chunk_paged(items, "guide.pdf", "test", "page", max_words=200)
     ids = [c["chunk_id"] for c in chunks]
     assert len(chunks) > 1
     assert len(ids) == len(set(ids))
     assert all(len(c["text"].split()) <= 260 for c in chunks)
+
+def test_short_document_stays_single_chunk():
+    items = [{"number": n, "title": f"Topic {n}", "text": "word " * 100, "notes": ""}
+             for n in range(1, 5)]
+    chunks = chunk_paged(items, "cheat.pdf", "test", "page", max_words=150)
+    assert len(chunks) == 1

@@ -6,6 +6,7 @@ from pathlib import Path
 MAX_WORDS = 350 # target chunk size
 MIN_UNIT_WORDS = 15 # skip slides/pages with less text than this
 MIN_CHUNK_WORDS = 40 # dropped later in run.py if a final chunk is smaller
+SINGLE_CHUNK_WORDS = 1000 # docs shorter than this stay as one chunk
 SKIP_TITLE_PATTERN = re.compile(
     r"^\s*(any\s+)?(questions\??|q\s*&\s*a|thank\s*you.*|thanks.*|references?|agenda|outline)\s*$",
     re.IGNORECASE,
@@ -63,7 +64,7 @@ def _group(units: list[dict], max_words: int) -> list[list[dict]]:
 
 # chunk slides or pages. each item needs: number, title, text, notes
 # "kind" is "slide" or "page" and is used in locations and chunk IDs
-def chunk_paged(items: list[dict], source_file: str, subject: str, kind: str, max_words: int = MAX_WORDS) -> list[dict]:
+def _chunk_paged(items: list[dict], source_file: str, subject: str, kind: str, max_words: int = MAX_WORDS) -> list[dict]:
     stem = Path(source_file).stem
     bodies = remove_repeated_lines([it["text"] for it in items])
 
@@ -109,6 +110,14 @@ def chunk_paged(items: list[dict], source_file: str, subject: str, kind: str, ma
             title=title,
             text="\n\n".join(u["text"] for u in group),
         ))
+    return chunks
+
+# short docs stay as one chunk if everything fits under SINGLE_CHUNK_WORDS
+def chunk_paged(items: list[dict], source_file: str, subject: str, kind: str, max_words: int = MAX_WORDS) -> list[dict]:
+    chunks = _chunk_paged(items, source_file, subject, kind, max_words)
+    total = sum(len(c["text"].split()) for c in chunks)
+    if len(chunks) > 1 and total < SINGLE_CHUNK_WORDS:
+        chunks = _chunk_paged(items, source_file, subject, kind, SINGLE_CHUNK_WORDS)
     return chunks
 
 # split plaintext into ~max_words parts, line by line, repeating the last short line
