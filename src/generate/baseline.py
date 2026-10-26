@@ -18,6 +18,9 @@ def load_docs(only):
         if only and path.stem not in only:
             continue
         chunks = json.loads(path.read_text(encoding="utf-8"))
+        if len(chunks) == 1:
+            print(f"Skipping {path.stem}: single chunk, baseline would match chunked")
+            continue
         if chunks:
             docs[path.stem] = chunks
     return docs
