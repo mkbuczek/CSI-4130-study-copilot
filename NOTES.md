@@ -46,5 +46,8 @@
 **Split**
 49 hand-rated questions are split into a dev half (25) and a held-out half (24), withing each setup, seed 42.
 
+**Validator comparison**
+(grounding check, dev half, temp 0, reasoning_effort: none): Ling 3.0 Flash vs DeepSeek (deepseek-v4-flash-0731). Rated not grounded flagged: 1/2 vs 2/2. False alarms: 0/23 both. Synthetic swapped key: 19/21 vs 21/21. Wrong quote: 21/21 both. Difference on real data is one question. Cost of DeepSeek is about $0.0026 per run.
+
 **Limitations**
 Across the 49 rated questions there is 1 wrong key, 1 ambiguous question, and 4 non-grounded ones (2 in each half). The held-out half has no wrong keys and no ambiguous questions, so detection of those cannot be measured there.
