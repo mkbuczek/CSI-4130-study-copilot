@@ -19,7 +19,8 @@ def n_questions(words: int) -> int:
     return max(2, min(5, round(words / 125)))
 
 # shuffle the choices (seeded) and attach metadata
-def finalize(gq: GeneratedQuestion, chunk: dict, k: int, model: str, setup: str = SETUP) -> Question:
+def finalize(gq: GeneratedQuestion, chunk: dict, k: int, model: str, setup: str = SETUP,
+             temperature: float = TEMPERATURE) -> Question:
     correct_text = gq.choices["ABCD".index(gq.answer)]
     shuffled = gq.choices[:]
     random.Random(f"{chunk['chunk_id']}-{k}").shuffle(shuffled)
@@ -29,7 +30,7 @@ def finalize(gq: GeneratedQuestion, chunk: dict, k: int, model: str, setup: str 
         setup=setup,
         model=model,
         prompt_version=PROMPT_VERSION,
-        temperature=TEMPERATURE,
+        temperature=temperature,
         question=gq.question,
         choices=shuffled,
         answer="ABCD"[shuffled.index(correct_text)],
@@ -38,20 +39,24 @@ def finalize(gq: GeneratedQuestion, chunk: dict, k: int, model: str, setup: str 
         validation={"quote_found": quote_in_text(gq.source_quote, chunk["text"])},
     )
 
-def generate_for_chunk(chunk: dict, model: str) -> list[Question]:
-    n = n_questions(len(chunk["text"].split()))
+# n: how many to ask for (default by chunk length); k0: numbering offset;
+# skip: normalized question texts to drop as duplicates
+def generate_for_chunk(chunk: dict, model: str, n: int | None = None,
+                       temperature: float = TEMPERATURE, k0: int = 0,
+                       setup: str = SETUP, skip=()) -> list[Question]:
+    n = n or n_questions(len(chunk["text"].split()))
     batch = ask_json(
         build_prompt(chunk["text"], n), GeneratedBatch,
-        model=model, temperature=TEMPERATURE, system=SYSTEM_PROMPT,
+        model=model, temperature=temperature, system=SYSTEM_PROMPT,
         max_tokens=8000,
     )
-    seen, out = set(), []
+    seen, out = set(skip), []
     for gq in batch.questions[:n]:
         key = " ".join(gq.question.lower().split())
         if key in seen:
             continue
         seen.add(key)
-        out.append(finalize(gq, chunk, len(out) + 1, model))
+        out.append(finalize(gq, chunk, k0 + len(out) + 1, model, setup, temperature))
     return out
 
 def load_chunks(only: list[str] | None) -> list[dict]:

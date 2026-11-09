@@ -222,7 +222,3 @@ __marimo__/
 data/raw/
 data/chunks/
 data/questions/
-src/eval/recheck_quotes.py
-src/eval/diagnose_quotes.py
-src/eval/review_sheet.py
-src/eval/split_rated.py
