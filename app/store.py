@@ -1,0 +1,51 @@
+import json
+import shutil
+import uuid
+from pathlib import Path
+
+LIBRARY = Path(__file__).resolve().parent.parent / "data" / "library"
+MAX_NAME = 50
+
+def new_id() -> str:
+    return uuid.uuid4().hex[:8]
+
+def _folder(doc_id: str) -> Path:
+    target = (LIBRARY / doc_id).resolve()
+    # only library folder
+    if target.parent != LIBRARY.resolve() or not target.exists():
+        raise ValueError(f"not a library document: {doc_id!r}")
+    return target
+
+def list_docs() -> list[dict]:
+    docs = []
+    if not LIBRARY.exists():
+        return docs
+    for p in LIBRARY.iterdir():
+        if (p / "questions.json").exists() and (p / "meta.json").exists():
+            meta = json.loads((p / "meta.json").read_text(encoding="utf-8-sig"))
+            docs.append({"id": p.name, "name": meta["name"]})
+    return sorted(docs, key=lambda d: d["name"].lower())
+
+def load_questions(doc_id: str) -> list[dict]:
+    path = _folder(doc_id) / "questions.json"
+    return json.loads(path.read_text(encoding="utf-8-sig"))
+
+def name_taken(name: str, ignore_id: str | None = None) -> bool:
+    wanted = name.strip().lower()
+    return any(d["name"].strip().lower() == wanted and d["id"] != ignore_id
+               for d in list_docs())
+
+def rename_doc(doc_id: str, new_name: str) -> None:
+    new_name = new_name.strip()
+    if not new_name:
+        raise ValueError("The name can't be empty.")
+    if len(new_name) > MAX_NAME:
+        raise ValueError(f"Keep the name under {MAX_NAME} characters.")
+    if name_taken(new_name, ignore_id=doc_id):
+        raise ValueError("Another document already has that name.")
+    meta_path = _folder(doc_id) / "meta.json"
+    meta_path.write_text(json.dumps({"name": new_name}, ensure_ascii=False),
+                         encoding="utf-8")
+
+def delete_doc(doc_id: str) -> None:
+    shutil.rmtree(_folder(doc_id))

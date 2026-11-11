@@ -219,6 +219,4 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 
-data/raw/
-data/chunks/
-data/questions/
+data/
