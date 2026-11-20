@@ -23,28 +23,43 @@ def list_docs() -> list[dict]:
     for p in LIBRARY.iterdir():
         if (p / "questions.json").exists() and (p / "meta.json").exists():
             meta = json.loads((p / "meta.json").read_text(encoding="utf-8-sig"))
-            docs.append({"id": p.name, "name": meta["name"]})
+            questions = json.loads((p / "questions.json").read_text(encoding="utf-8-sig"))
+            docs.append({"id": p.name, "name": meta["name"], "count": len(questions)})
     return sorted(docs, key=lambda d: d["name"].lower())
 
 def load_questions(doc_id: str) -> list[dict]:
     path = _folder(doc_id) / "questions.json"
     return json.loads(path.read_text(encoding="utf-8-sig"))
 
+def find_by_name(name: str) -> str | None:
+    wanted = name.strip().lower()
+    for d in list_docs():
+        if d["name"].strip().lower() == wanted:
+            return d["id"]
+    return None
+
 def name_taken(name: str, ignore_id: str | None = None) -> bool:
     wanted = name.strip().lower()
     return any(d["name"].strip().lower() == wanted and d["id"] != ignore_id
                for d in list_docs())
 
+def name_error(name: str, ignore_id: str | None = None,
+               allow_existing: bool = False) -> str | None:
+    name = name.strip()
+    if not name:
+        return "The name can't be empty."
+    if len(name) > MAX_NAME:
+        return f"Keep the name under {MAX_NAME} characters."
+    if not allow_existing and name_taken(name, ignore_id):
+        return "Another document already has that name."
+    return None
+
 def rename_doc(doc_id: str, new_name: str) -> None:
-    new_name = new_name.strip()
-    if not new_name:
-        raise ValueError("The name can't be empty.")
-    if len(new_name) > MAX_NAME:
-        raise ValueError(f"Keep the name under {MAX_NAME} characters.")
-    if name_taken(new_name, ignore_id=doc_id):
-        raise ValueError("Another document already has that name.")
+    error = name_error(new_name, ignore_id=doc_id)
+    if error:
+        raise ValueError(error)
     meta_path = _folder(doc_id) / "meta.json"
-    meta_path.write_text(json.dumps({"name": new_name}, ensure_ascii=False),
+    meta_path.write_text(json.dumps({"name": new_name.strip()}, ensure_ascii=False),
                          encoding="utf-8")
 
 def delete_doc(doc_id: str) -> None:

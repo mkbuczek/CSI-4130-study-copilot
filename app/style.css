@@ -1,0 +1,29 @@
+.block-container,
+[data-testid="stMainBlockContainer"] {
+    padding-top: 3rem;
+    padding-bottom: 2rem;
+}
+
+[data-testid="stSidebarHeader"] {
+    height: 2.5rem;
+    padding-bottom: 0;
+    margin-bottom: 0;
+}
+[data-testid="stSidebarUserContent"] {
+    padding-top: 0.5rem;
+}
+
+.block-container,
+[data-testid="stMainBlockContainer"] {
+    max-width: 52rem !important;
+}
+
+/* centered title and tagline */
+[data-testid="stMainBlockContainer"] h1 {
+    text-align: center;
+}
+.tagline {
+    text-align: center;
+    opacity: 0.7;
+    margin: -0.5rem 0 1rem 0;
+}

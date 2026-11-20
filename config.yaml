@@ -1,10 +1,5 @@
-subjects:
-  Memory_Management_Lecture.pptx: operating_systems
-  software_cheat_sheet.pdf: software_engineering
-  computer_org.txt: computer_organization
-
 models:
   generator: nvidia/nemotron-3-ultra-550b-a55b:free
-  validator: deepseek/deepseek-v4-flash-0731 #inclusionai/ling-3.0-flash
+  validator: deepseek/deepseek-v4-flash-0731
 
 reasoning_effort: none
