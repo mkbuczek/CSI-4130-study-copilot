@@ -1,6 +1,8 @@
 import json
 import sys
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -9,12 +11,13 @@ if str(ROOT) not in sys.path:
 
 from src.generate.generator import generate_for_chunk
 from src.generate.run_validated import (
-    MAX_RETRIES, RETRY_TEMPERATURE, SETUP, k_of, stem_key, validate
+    MAX_RETRIES, RETRY_TEMPERATURE, SETUP, k_of, stem_key, validate,
 )
-from src.llm import get_model
+from src.llm import CACHE_DIR, get_model
 from store import LIBRARY
 
 MAX_CONSECUTIVE_FAILURES = 3
+WORKERS = 3 # chunks processed at the same time
 
 def _save(path: Path, data) -> None:
     path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
@@ -53,28 +56,42 @@ def run_chunk(chunk: dict, model: str) -> tuple[list[dict], list[dict]]:
 # a whole document. saves nothing unless every chunk finished
 def build_doc(doc_id: str, name: str, chunks: list[dict], on_progress=None) -> dict:
     model = get_model("generator")
-    kept, rejected, failed = [], [], []
+    results: dict[int, tuple[list[dict], list[dict]]] = {}
+    failed = []
     streak = 0
+    done = 0
     stopped = False
 
-    for i, chunk in enumerate(chunks, start=1):
-        if on_progress:
-            on_progress(i, len(chunks), chunk["chunk_id"])
-        try:
-            ok, bad = run_chunk(chunk, model)
-        except Exception as e:
-            failed.append((chunk["chunk_id"], f"{type(e).__name__}: {str(e)[:150]}"))
-            streak += 1
+    pool = ThreadPoolExecutor(max_workers=WORKERS)
+    try:
+        futures = {pool.submit(run_chunk, c, model): (i, c["chunk_id"])
+                   for i, c in enumerate(chunks)}
+        for fut in as_completed(futures):
+            i, cid = futures[fut]
+            done += 1
+            try:
+                results[i] = fut.result()
+                streak = 0
+            except Exception as e:
+                failed.append((cid, f"{type(e).__name__}: {str(e)[:150]}"))
+                streak += 1
+            if on_progress:
+                on_progress(done, len(chunks))
             if streak >= MAX_CONSECUTIVE_FAILURES:
                 stopped = True
                 break
-            continue
-        streak = 0
-        kept.extend(ok)
-        rejected.extend(bad)
+    finally:
+        # don't wait for queued chunks, and don't start any that haven't started
+        pool.shutdown(wait=False, cancel_futures=True)
 
     if failed:
         return {"saved": False, "failed": failed, "stopped": stopped}
+
+    kept, rejected = [], []
+    for i in range(len(chunks)): # back into chunk order, whatever order they finished in
+        ok, bad = results[i]
+        kept.extend(ok)
+        rejected.extend(bad)
 
     folder = LIBRARY / doc_id
     folder.mkdir(parents=True, exist_ok=True)
@@ -83,4 +100,16 @@ def build_doc(doc_id: str, name: str, chunks: list[dict], on_progress=None) -> d
     _save(folder / "questions.json", kept)
     _save(folder / "meta.json", {"name": name})
     reasons = Counter(f for q in rejected for f in q["validation"]["failures"])
-    return {"saved": True, "kept": len(kept), "rejected": len(rejected), "reasons": dict(reasons)}
+    return {"saved": True, "kept": len(kept), "rejected": len(rejected),
+            "reasons": dict(reasons)}
+
+def cache_size() -> int:
+    return len(list(CACHE_DIR.glob("*.json"))) if CACHE_DIR.exists() else 0
+
+# rename the cache folder to a timestamped backup; the next LLM call creates a fresh one
+def stash_cache() -> Path | None:
+    if not CACHE_DIR.exists() or not any(CACHE_DIR.iterdir()):
+        return None
+    backup = CACHE_DIR.with_name(f"llm_backup_{datetime.now():%Y%m%d_%H%M%S}")
+    CACHE_DIR.rename(backup)
+    return backup

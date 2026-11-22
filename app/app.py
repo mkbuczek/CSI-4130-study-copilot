@@ -1,10 +1,12 @@
 import random
+import re
+import hashlib
 from pathlib import Path
 
 import streamlit as st
 
 from ingest_doc import SUPPORTED, chunk_upload
-from runner import build_doc
+from runner import build_doc, cache_size, stash_cache
 from store import (delete_doc, find_by_name, list_docs, load_questions,
                    name_error, new_id, rename_doc)
 
@@ -13,6 +15,21 @@ st.set_page_config(page_title="Study Copilot", page_icon="🎓", layout="centere
 # styling lives in its own file so this one stays readable
 _css = (Path(__file__).parent / "style.css").read_text(encoding="utf-8")
 st.markdown(f"<style>{_css}</style>", unsafe_allow_html=True)
+
+def esc_dollar(text: str) -> str:
+    text = str(text).replace("$", "\\$")
+    # stop a line from turning into a heading, quote, list, rule, or code fence
+    text = re.sub(r"(?m)^(\s*)(#|>|[*+\-](?=\s)|[-*_]{3,}|`{3,}|~{3,})", r"\1\\\2", text)
+    # numbered lists
+    text = re.sub(r"(?m)^(\s*\d+)([.)])", r"\1\\\2", text)
+    return text
+
+def md_quote(text: str) -> str:
+    # put "> " on every line so a multi-line quote stays one block
+    return "\n".join("> " + line for line in esc_dollar(text).splitlines())
+
+def esc_name(text: str) -> str:
+    return re.sub(r"([\\*_~`$])", r"\\\1", str(text))
 
 # --- callbacks: these run BEFORE the script reruns ---
 def ask_delete(doc_id: str) -> None:
@@ -46,6 +63,26 @@ def confirm_rename(doc_id: str) -> None:
         return
     st.session_state.pending_rename = None
     st.session_state.rename_error = None
+
+def ask_cache_reset() -> None:
+    st.session_state.pending_cache = True
+    st.session_state.cache_msg = None
+
+def cancel_cache_reset() -> None:
+    st.session_state.pending_cache = False
+
+def confirm_cache_reset() -> None:
+    st.session_state.pending_cache = False
+    try:
+        backup = stash_cache()
+    except OSError as e:
+        st.session_state.cache_msg = ("error", f"Couldn't reset the cache: {e}")
+        return
+    if backup is None:
+        st.session_state.cache_msg = ("info", "The cache was already empty.")
+    else:
+        st.session_state.cache_msg = (
+            "ok", f"Cache reset. The old one is saved as `{backup.name}` inside `.cache/`.")
 
 def shuffled(q: dict) -> dict:
     correct_text = q["choices"]["ABCD".index(q["answer"])]
@@ -87,7 +124,8 @@ def show_setup(selected: list[dict]) -> None:
     if not selected:
         with st.container(border=True):
             st.subheader("Pick what to study", anchor=False)
-            st.write("Choose one or more documents in the sidebar, then choose how many questions you want.")
+            st.write("Pick one or more documents in the sidebar, then choose "
+                     "how many questions you want.")
         return
 
     pool = []
@@ -105,7 +143,7 @@ def show_setup(selected: list[dict]) -> None:
 
     with st.container(border=True):
         st.subheader("Start a quiz", anchor=False)
-        narrow, _ = st.columns([1, 3])
+        narrow, _ = st.columns([2, 3])
         n = narrow.number_input("Number of questions", min_value=1,
                                 max_value=len(pool), value=min(10, len(pool)))
         st.button("Start quiz", type="primary", on_click=start_quiz, args=(pool, n))
@@ -138,16 +176,16 @@ def show_quiz() -> None:
         for a in answers:
             aq = a["q"]
             mark = ":green[✓]" if a["correct"] else ":red[✗]"
-            with st.expander(f"{mark} {aq['question']}"):
+            with st.expander(f"{mark} {esc_dollar(aq['question'])}"):
                 correct_text = aq["choices"]["ABCD".index(aq["answer"])]
                 if a["correct"]:
-                    st.success(f"Your answer: {a['picked']}")
+                    st.success(f"Your answer: {a['picked']}")  # already escaped in the radio label
                 else:
                     st.error(f"Your answer: {a['picked']}")
-                    st.write(f"Correct answer: {aq['answer']}. {correct_text}")
-                st.write(aq["explanation"])
-                st.markdown(f"> {aq['source_quote']}")
-                st.caption(f"From: {aq['doc']}")
+                    st.write(f"Correct answer: {aq['answer']}. {esc_dollar(correct_text)}")
+                st.write(esc_dollar(aq["explanation"]))
+                st.markdown(md_quote(aq["source_quote"]))
+                st.caption(f"From: {esc_name(aq['doc'])}")
         return
 
     q = quiz[idx]
@@ -156,9 +194,10 @@ def show_quiz() -> None:
     with st.container(border=True):
         st.progress(idx / len(quiz),
                     text=f"Question {idx + 1} of {len(quiz)}  ·  Score {st.session_state.score}")
-        st.subheader(q["question"], anchor=False)
+        st.subheader(esc_dollar(q["question"]), anchor=False)
 
-        labels = [f"{letter}. {choice}" for letter, choice in zip("ABCD", q["choices"])]
+        labels = [f"{letter}. {esc_dollar(choice)}"
+                  for letter, choice in zip("ABCD", q["choices"])]
         pick = st.radio("Your answer:", labels, index=None,
                         key=f"pick_{st.session_state.run}_{idx}", disabled=submitted)
 
@@ -171,10 +210,10 @@ def show_quiz() -> None:
         if pick[0] == q["answer"]:
             st.success("Correct")
         else:
-            st.error(f"Not quite. Correct answer: {q['answer']}. {correct_text}")
-        st.write(q["explanation"])
-        st.markdown(f"> {q['source_quote']}")
-        st.caption(f"From: {q['doc']}")
+            st.error(f"Not quite. Correct answer: {q['answer']}. {esc_dollar(correct_text)}")
+        st.write(esc_dollar(q["explanation"]))
+        st.markdown(md_quote(q["source_quote"]))
+        st.caption(f"From: {esc_name(q['doc'])}")
 
         last = idx == len(quiz) - 1
         st.button("See results" if last else "Next", type="primary",
@@ -192,13 +231,26 @@ def explain_error(raw: str) -> str:
         return "Couldn't reach the model service. Check your internet connection and try again."
     return "Something went wrong while generating questions. Try again later."
 
+SECONDS_PER_CHUNK = 6 # rough estimate of timing for upload warning
+LARGE_DOC_CHUNKS = 25 # above this amount, ask for an extra confirmation
+
+# chunking is local and fast, but the cache keeps the preview from redoing it on every rerun
+@st.cache_data(show_spinner=False)
+def preview_chunks(data: bytes, filename: str) -> tuple[int, str | None]:
+    try:
+        chunks, _ = chunk_upload(data, filename, "preview")
+    except Exception as e:
+        return 0, str(e)
+    return len(chunks), None
+
 def process_upload(data: bytes, filename: str, name: str) -> None:
     doc_id = new_id()
     old_id = find_by_name(name)
     st.session_state.pop("upload_msg", None)
 
+    content_key = hashlib.sha256(data).hexdigest()[:8]
     try:
-        chunks, _ = chunk_upload(data, filename, doc_id)
+        chunks, _ = chunk_upload(data, filename, content_key)
     except Exception as e:
         st.session_state.upload_msg = ("error", f"Couldn't read that file: {e}")
         return
@@ -206,10 +258,11 @@ def process_upload(data: bytes, filename: str, name: str) -> None:
         st.session_state.upload_msg = ("error", "No usable text was found in that file.")
         return
 
-    bar = st.progress(0.0, text="Starting...")
+    st.warning("Processing... Don't click anything until this finishes")
+    bar = st.progress(0.0, text=f"Working on {len(chunks)} chunks...")
 
-    def on_progress(i: int, n: int, chunk_id: str) -> None:
-        bar.progress((i - 1) / n, text=f"Chunk {i} of {n}: {chunk_id}")
+    def on_progress(done: int, n: int) -> None:
+        bar.progress(done / n, text=f"{done} of {n} chunks finished")
 
     result = build_doc(doc_id, name, chunks, on_progress)
 
@@ -219,7 +272,7 @@ def process_upload(data: bytes, filename: str, name: str) -> None:
             st.session_state.pop(f"sel_{old_id}", None)
         verb = "Replaced" if old_id else "Added"
         st.session_state.upload_msg = (
-            "ok", f"{verb} **{name}**: {result['kept']} questions kept, "
+            "ok", f"{verb} **{esc_name(name)}**: {result['kept']} questions kept, "
                   f"{result['rejected']} rejected by the validator.")
         st.session_state.upload_n = st.session_state.get("upload_n", 0) + 1
     else:
@@ -250,21 +303,40 @@ def show_upload(expanded: bool) -> None:
 
     with st.expander("Add a document", expanded=expanded):
         st.caption("Free models may log prompts, so don't upload confidential material.")
-        f = st.file_uploader("PDF, PowerPoint, text or Markdown", type=SUPPORTED,
+        f = st.file_uploader("PDF, PowerPoint, text, or Markdown", type=SUPPORTED,
                              key=f"uploader_{st.session_state.get('upload_n', 0)}")
         if f is None:
             return
+        data = f.getvalue()
+        n_chunks, read_error = preview_chunks(data, f.name)
+
         name = st.text_input("Document name", value=Path(f.name).stem)
         error = name_error(name, allow_existing=True)
         if error:
             st.warning(error)
         exists = error is None and find_by_name(name) is not None
         if exists:
-            st.info(f"**{name.strip()}** already exists. It will be replaced once "
-                    "the new version finishes.")
+            st.info(f"**{esc_name(name.strip())}** already exists. It will be replaced "
+                    "once the new version finishes.")
+
+        blocked = error is not None
+        if read_error:
+            st.error(f"Couldn't read that file: {read_error}")
+            blocked = True
+        elif n_chunks == 0:
+            st.warning("No usable text was found in that file.")
+            blocked = True
+        else:
+            minutes = max(1, round(n_chunks * SECONDS_PER_CHUNK / 60))
+            st.caption(f"{n_chunks} chunks · roughly {minutes} min with nothing cached")
+            if n_chunks > LARGE_DOC_CHUNKS:
+                ok = st.checkbox(f"This is a large document. Process all {n_chunks} "
+                                 "chunks anyway?", key=f"big_ok_{f.name}_{f.size}")
+                blocked = blocked or not ok
+
         if st.button("Replace document" if exists else "Add document",
-                     type="primary", disabled=error is not None):
-            process_upload(f.getvalue(), f.name, name.strip())
+                     type="primary", disabled=blocked):
+            process_upload(data, f.name, name.strip())
 
 # --- sidebar: choose which docs to quiz on ---
 docs = list_docs()
@@ -283,7 +355,7 @@ selected = []
 for d in docs:
     with st.sidebar.container(border=True, gap="xxsmall"):
         with st.container(horizontal=True, vertical_alignment="center", gap="xsmall"):
-            if st.checkbox(d["name"], key=f"sel_{d['id']}"):
+            if st.checkbox(esc_name(d["name"]), key=f"sel_{d['id']}"):
                 selected.append(d)
             st.button("✎", key=f"edit_{d['id']}", type="tertiary",
                       on_click=ask_rename, args=(d["id"],))
@@ -303,11 +375,29 @@ for d in docs:
                 st.button("Cancel", key="rename_no", on_click=cancel_rename)
 
         if d["id"] == pending_delete:
-            st.warning(f"Delete **{d['name']}**?")
+            st.warning(f"Delete **{esc_name(d['name'])}**?")
             with st.container(horizontal=True):
                 st.button("Delete", key="confirm_yes", on_click=confirm_delete,
                           args=(d["id"],))
                 st.button("Cancel", key="confirm_no", on_click=cancel_delete)
+
+with st.sidebar.expander("Cache"):
+    st.caption(f"{cache_size()} saved model replies. Re-uploading a file replays "
+               "these instead of spending tokens.")
+    cache_msg = st.session_state.get("cache_msg")
+    if cache_msg:
+        kind, text = cache_msg
+        {"ok": st.success, "info": st.info, "error": st.error}[kind](text)
+    if st.session_state.get("pending_cache"):
+        st.warning("Start with an empty cache? The current one is kept as a "
+                   "backup folder, so nothing is deleted.")
+        with st.container(horizontal=True):
+            st.button("Reset", key="cache_yes", on_click=confirm_cache_reset)
+            st.button("Cancel", key="cache_no", on_click=cancel_cache_reset)
+    else:
+        st.button("Reset cache", key="cache_ask", on_click=ask_cache_reset)
+    st.caption("To regenerate a document's questions: reset the cache, then upload "
+               "the file again.")
 
 # --- main area: pick a screen ---
 st.title("Study Copilot", anchor=False)
