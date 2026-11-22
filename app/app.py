@@ -16,20 +16,59 @@ st.set_page_config(page_title="Study Copilot", page_icon="🎓", layout="centere
 _css = (Path(__file__).parent / "style.css").read_text(encoding="utf-8")
 st.markdown(f"<style>{_css}</style>", unsafe_allow_html=True)
 
-def esc_dollar(text: str) -> str:
-    text = str(text).replace("$", "\\$")
-    # stop a line from turning into a heading, quote, list, rule, or code fence
-    text = re.sub(r"(?m)^(\s*)(#|>|[*+\-](?=\s)|[-*_]{3,}|`{3,}|~{3,})", r"\1\\\2", text)
-    # numbered lists
-    text = re.sub(r"(?m)^(\s*\d+)([.)])", r"\1\\\2", text)
-    return text
+# --- making generated text safe to show ---
+_SPECIAL = set("$[]<") # math, links, images, raw HTML
+_LITERAL_EXTRA = set("*_~`") # bold, italic, strikethrough, code (literal mode only)
+_FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
+_LINE_START = re.compile(r"^(\s*)(#|>|[*+\-](?=\s)|[-*_=]{3,}|[-=]+\s*$)")
+_NUMBERED = re.compile(r"^(\s*\d+)([.)])")
 
-def md_quote(text: str) -> str:
-    # put "> " on every line so a multi-line quote stays one block
-    return "\n".join("> " + line for line in esc_dollar(text).splitlines())
+def _unlink(text: str) -> str:
+    # an invisible zero-width space stops URLs from being detected as links
+    text = re.sub(r"(?i)\b(https?):(?=//)", "\\1:\u200b", text)
+    return re.sub(r"(?i)\bwww(?=\.)", "www\u200b", text)
+
+def _esc_inline(text: str, literal: bool) -> str:
+    text = _unlink(text)
+    if literal:
+        text = text.replace("\\", "\\\\")
+    else:
+        text = re.sub(r"\\(?=\$)", r"\\\\", text)
+    special = _SPECIAL | _LITERAL_EXTRA if literal else _SPECIAL
+    return "".join("\\" + c if c in special else c for c in text)
+
+def _esc_line(line: str, literal: bool) -> str:
+    if not literal and _FENCE.match(line):
+        return line.replace("`", "\\`").replace("~", "\\~")
+    if literal:
+        line = _esc_inline(line, True)
+    else:
+        parts = re.split(r"(`[^`]+`)", line)
+        for i in range(0, len(parts), 2):
+            parts[i] = _esc_inline(parts[i], False)
+        line = "".join(parts)
+    line = _LINE_START.sub(r"\1\\\2", line)
+    return _NUMBERED.sub(r"\1\\\2", line)
+
+def _esc_md(text: str, literal: bool) -> str:
+    lines = [_esc_line(l, literal) for l in str(text).replace("\r", "").split("\n")]
+    out = []
+    for i, l in enumerate(lines):
+        nxt = lines[i + 1] if i + 1 < len(lines) else ""
+        out.append(l + ("  " if l.strip() and nxt.strip() else ""))
+    return "\n".join(out)
+
+def esc_text(text: str) -> str:  # model-written text: bold, italic and `code` still format
+    return _esc_md(text, literal=False)
+
+def esc_literal(text: str) -> str:  # choices, quotes, names: show exactly what was written
+    return _esc_md(text, literal=True)
 
 def esc_name(text: str) -> str:
-    return re.sub(r"([\\*_~`$])", r"\\\1", str(text))
+    return esc_literal(text)
+
+def md_quote(text: str) -> str:
+    return "\n".join("> " + line for line in esc_literal(text).split("\n"))
 
 # --- callbacks: these run BEFORE the script reruns ---
 def ask_delete(doc_id: str) -> None:
@@ -176,14 +215,14 @@ def show_quiz() -> None:
         for a in answers:
             aq = a["q"]
             mark = ":green[✓]" if a["correct"] else ":red[✗]"
-            with st.expander(f"{mark} {esc_dollar(aq['question'])}"):
+            with st.expander(f"{mark} {esc_text(aq['question'])}"):
                 correct_text = aq["choices"]["ABCD".index(aq["answer"])]
                 if a["correct"]:
                     st.success(f"Your answer: {a['picked']}")  # already escaped in the radio label
                 else:
                     st.error(f"Your answer: {a['picked']}")
-                    st.write(f"Correct answer: {aq['answer']}. {esc_dollar(correct_text)}")
-                st.write(esc_dollar(aq["explanation"]))
+                    st.write(f"Correct answer: {aq['answer']}. {esc_literal(correct_text)}")
+                st.write(esc_text(aq["explanation"]))
                 st.markdown(md_quote(aq["source_quote"]))
                 st.caption(f"From: {esc_name(aq['doc'])}")
         return
@@ -194,9 +233,9 @@ def show_quiz() -> None:
     with st.container(border=True):
         st.progress(idx / len(quiz),
                     text=f"Question {idx + 1} of {len(quiz)}  ·  Score {st.session_state.score}")
-        st.subheader(esc_dollar(q["question"]), anchor=False)
+        st.subheader(esc_text(q["question"]), anchor=False)
 
-        labels = [f"{letter}. {esc_dollar(choice)}"
+        labels = [f"{letter}. {esc_literal(choice)}"
                   for letter, choice in zip("ABCD", q["choices"])]
         pick = st.radio("Your answer:", labels, index=None,
                         key=f"pick_{st.session_state.run}_{idx}", disabled=submitted)
@@ -210,8 +249,8 @@ def show_quiz() -> None:
         if pick[0] == q["answer"]:
             st.success("Correct")
         else:
-            st.error(f"Not quite. Correct answer: {q['answer']}. {esc_dollar(correct_text)}")
-        st.write(esc_dollar(q["explanation"]))
+            st.error(f"Not quite. Correct answer: {q['answer']}. {esc_literal(correct_text)}")
+        st.write(esc_text(q["explanation"]))
         st.markdown(md_quote(q["source_quote"]))
         st.caption(f"From: {esc_name(q['doc'])}")
 
