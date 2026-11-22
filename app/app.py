@@ -147,6 +147,9 @@ def start_quiz(pool: list[dict], n: int, retry: bool = False) -> None:
 def leave_quiz() -> None:
     st.session_state.screen = "setup"
 
+def queue_upload(data: bytes, filename: str, name: str) -> None:
+    st.session_state.upload_job = {"data": data, "filename": filename, "name": name}
+
 def submit_answer(q: dict, pick: str) -> None:
     correct = pick[0] == q["answer"]
     st.session_state.submitted = True
@@ -297,7 +300,7 @@ def process_upload(data: bytes, filename: str, name: str) -> None:
         st.session_state.upload_msg = ("error", "No usable text was found in that file.")
         return
 
-    st.warning("Processing... Don't click anything until this finishes")
+    st.warning("Processing...")
     bar = st.progress(0.0, text=f"Working on {len(chunks)} chunks...")
 
     def on_progress(done: int, n: int) -> None:
@@ -331,7 +334,7 @@ def process_upload(data: bytes, filename: str, name: str) -> None:
         )
     st.rerun()
 
-def show_upload(expanded: bool) -> None:
+def show_upload(expanded: bool, busy: bool = False) -> None:
     msg = st.session_state.get("upload_msg")
     if msg:
         kind, text, *rest = msg
@@ -343,13 +346,14 @@ def show_upload(expanded: bool) -> None:
     with st.expander("Add a document", expanded=expanded):
         st.caption("Free models may log prompts, so don't upload confidential material.")
         f = st.file_uploader("PDF, PowerPoint, text, or Markdown", type=SUPPORTED,
-                             key=f"uploader_{st.session_state.get('upload_n', 0)}")
+                             key=f"uploader_{st.session_state.get('upload_n', 0)}",
+                             disabled=busy)
         if f is None:
             return
         data = f.getvalue()
         n_chunks, read_error = preview_chunks(data, f.name)
 
-        name = st.text_input("Document name", value=Path(f.name).stem)
+        name = st.text_input("Document name", value=Path(f.name).stem, disabled=busy)
         error = name_error(name, allow_existing=True)
         if error:
             st.warning(error)
@@ -370,19 +374,28 @@ def show_upload(expanded: bool) -> None:
             st.caption(f"{n_chunks} chunks · roughly {minutes} min with nothing cached")
             if n_chunks > LARGE_DOC_CHUNKS:
                 ok = st.checkbox(f"This is a large document. Process all {n_chunks} "
-                                 "chunks anyway?", key=f"big_ok_{f.name}_{f.size}")
+                                 "chunks anyway?", key=f"big_ok_{f.name}_{f.size}",
+                                 disabled=busy)
                 blocked = blocked or not ok
 
-        if st.button("Replace document" if exists else "Add document",
-                     type="primary", disabled=blocked):
-            process_upload(data, f.name, name.strip())
+        st.button("Replace document" if exists else "Add document",
+                  type="primary", disabled=blocked or busy,
+                  on_click=queue_upload, args=(data, f.name, name.strip()))
 
 # --- sidebar: choose which docs to quiz on ---
 docs = list_docs()
 ids = {d["id"] for d in docs}
+
+# an upload waiting to run: take it out right away, so a refresh can never re-run it
+job = st.session_state.pop("upload_job", None)
+on_quiz = st.session_state.get("screen") == "quiz" and bool(st.session_state.get("quiz"))
+busy = on_quiz or job is not None
+
 for key in ("pending_delete", "pending_rename"):
-    if st.session_state.get(key) not in ids:
+    if busy or st.session_state.get(key) not in ids:
         st.session_state[key] = None
+if busy:
+    st.session_state.pending_cache = False
 pending_delete = st.session_state.pending_delete
 pending_rename = st.session_state.pending_rename
 
@@ -394,12 +407,12 @@ selected = []
 for d in docs:
     with st.sidebar.container(border=True, gap="xxsmall"):
         with st.container(horizontal=True, vertical_alignment="center", gap="xsmall"):
-            if st.checkbox(esc_name(d["name"]), key=f"sel_{d['id']}"):
+            if st.checkbox(esc_name(d["name"]), key=f"sel_{d['id']}", disabled=busy):
                 selected.append(d)
             st.button("✎", key=f"edit_{d['id']}", type="tertiary",
-                      on_click=ask_rename, args=(d["id"],))
+                      on_click=ask_rename, args=(d["id"],), disabled=busy)
             st.button(":red[✕]", key=f"ask_{d['id']}", type="tertiary",
-                      on_click=ask_delete, args=(d["id"],))
+                      on_click=ask_delete, args=(d["id"],), disabled=busy)
         n = d["count"]
         st.caption(f"{n} question{'' if n == 1 else 's'}")
 
@@ -434,7 +447,7 @@ with st.sidebar.expander("Cache"):
             st.button("Reset", key="cache_yes", on_click=confirm_cache_reset)
             st.button("Cancel", key="cache_no", on_click=cancel_cache_reset)
     else:
-        st.button("Reset cache", key="cache_ask", on_click=ask_cache_reset)
+        st.button("Reset cache", key="cache_ask", on_click=ask_cache_reset, disabled=busy)
     st.caption("To regenerate a document's questions: reset the cache, then upload "
                "the file again.")
 
@@ -442,8 +455,11 @@ with st.sidebar.expander("Cache"):
 st.title("Study Copilot", anchor=False)
 st.html('<p class="tagline">Upload your notes and practice with multiple-choice questions.</p>')
 
-if st.session_state.get("screen") == "quiz" and st.session_state.get("quiz"):
+if on_quiz:
     show_quiz()
 else:
-    show_upload(expanded=not docs)
+    show_upload(expanded=not docs, busy=busy)
+    if job:
+        process_upload(**job)
+        st.rerun()
     show_setup(selected)
