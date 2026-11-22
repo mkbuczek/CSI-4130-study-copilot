@@ -3,6 +3,7 @@ import json
 import os
 import re
 import sys
+import threading
 from pathlib import Path
 
 import yaml
@@ -48,15 +49,21 @@ def _cache_key(prompt, model, temperature, max_tokens, system) -> str:
 def _cache_get(key: str):
     path = CACHE_DIR / f"{key}.json"
     if path.exists():
-        return json.loads(path.read_text(encoding="utf-8"))["response"]
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))["response"]
+        except (OSError, ValueError, KeyError, TypeError):
+            # a half-written or damaged file counts as a miss. the fresh reply overwrites it
+            print(f"[llm] ignoring unreadable cache file {path.name}", file=sys.stderr)
     return None
 
 def _cache_put(key: str, response: str, model: str, temperature: float) -> None:
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
     record = {"model": model, "temperature": temperature, "response": response}
-    (CACHE_DIR / f"{key}.json").write_text(
-        json.dumps(record, ensure_ascii=False), encoding="utf-8"
-    )
+    path = CACHE_DIR / f"{key}.json"
+    # write to a temp file, then swap it in, so a crash can't leave a half-written entry
+    tmp = CACHE_DIR / f"{key}.{os.getpid()}.{threading.get_ident()}.tmp"
+    tmp.write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, path)
 
 def _call(prompt, model, temperature, max_tokens, system) -> str:
     messages = []
