@@ -4,6 +4,9 @@ A study tool that turns course material (lecture slides, PDFs, text notes) into 
 
 Built for CSI-4130. The core experiment compares three ways of generating questions.
 
+## Presentation Video
+[Link](https://drive.google.com/file/d/1zaS1LZWbUrl2VUlVcnYk3Ktg7Bm9Ynoc/view?usp=sharing)
+
 ## What it does
 
 - Upload text-based PDF, PPTX, TXT or MD files. Each upload gets a display name and becomes a document in a sidebar library.
