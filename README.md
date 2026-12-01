@@ -121,3 +121,7 @@ tests/        unit tests from an earlier version of the code (currently failing,
 - Single user, no authentication, and one shared `.cache` folder.
 - The validator cannot catch a plausible wrong key that the blind solver agrees with, or an ambiguous question. The experiment results were hand-rated by a single person, so treat them as small-sample evidence.
 - The unit tests in `tests/` were written for an earlier version of the code and currently fail under `pytest`. Due to a lack of time they were not updated, so they don't check the current pipeline. The app itself was checked manually (uploading, library management, quizzes, and a run from a fresh clone).
+
+## Acknowledgements
+
+[Claude](https://claude.ai) (Anthropic, Opus 5.5) was used to review the project's report for errors and clarity. It was also used to help with parts of the code, such as the document ingest pipeline and the Streamlit user interface. All experiments, results, and conclusions drawn are the author's own.
